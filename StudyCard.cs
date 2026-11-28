@@ -373,7 +373,7 @@ sealed class StudyCard : Form
         if (Bottom > a.Bottom) Top = Math.Max(a.Top, a.Bottom - Height);
     }
 
-    static Rectangle Area() => Game.Area() ?? Screen.PrimaryScreen!.WorkingArea;
+    static Rectangle Area() => Screen.PrimaryScreen!.WorkingArea;
 
     /// <summary>게임 화면 안 기억한 자리 (처음엔 오른쪽 위에서 조금 아래). 게임이 없으면 주 모니터</summary>
     void Place()

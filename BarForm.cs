@@ -39,12 +39,8 @@ public class BarForm : Form
     public BarForm()
     {
         // 바 크기(배율)는 사용자가 바 양 끝을 끌어서 정한다. 해상도가 바뀌어도 저절로 바꾸지 않는다.
-        // 처음 한 번만 화면에 알맞은 크기를 정해 둔다 (메이플이 켜져 있으면 게임 화면 가로, 없으면 모니터 가로 기준)
-        if (settings.BarZoom is not float bz)
-        {
-            bz = Game.Area() is Rectangle game ? Game.ZoomFor(game, DeviceDpi) : UI.FitZoom(Screen.PrimaryScreen!, DeviceDpi);
-            settings.BarZoom = (float)Math.Round(bz, 2); settings.Save();
-        }
+        // 처음에는 늘 같은 크기(1배)로 띄운다. 게임 창이나 모니터 크기는 읽지 않는다
+        float bz = settings.BarZoom ?? 1f;
         UI.Z = Math.Clamp(bz, MinZoom, MaxZoom);
         sc = DeviceDpi / 96f * UI.Z;
         UI.Dark = settings.DarkMode; // 이 바와 앞으로 여는 창이 쓸 색
@@ -629,13 +625,12 @@ public class BarForm : Form
         return it;
     }
 
-    // 시계는 게임이 화면에 있거나 바가 보일 때 띄운다 (Ctrl+Alt+M 등으로 직접 숨기면 시계도 숨긴다)
+    // 시계는 게임이 켜져 있거나 바가 보일 때 띄운다 (Ctrl+Alt+M 등으로 직접 숨기면 시계도 숨긴다)
     void SyncClock()
     {
         if (clock == null) return;
-        var game = settings.ClockOn ? Game.Area() : null;
-        bool want = settings.ClockOn && !userHidden && (game != null || (Visible && WindowState != FormWindowState.Minimized && Opacity > 0));
-        clock.Sync(want, game);
+        bool want = settings.ClockOn && !userHidden && (Game.Running() || (Visible && WindowState != FormWindowState.Minimized && Opacity > 0));
+        clock.Sync(want);
     }
 
     ToolStripMenuItem AutoStartItem()

@@ -1,65 +1,20 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 using static MapleBar.Native;
 
 namespace MapleBar;
 
-/// <summary>메이플스토리 게임 창의 화면 영역(테두리·제목줄을 뺀 게임 화면)을 찾는다.
-/// 게임 프로세스를 열거나 건드리지 않고, 창 위치와 크기만 읽는다.</summary>
+/// <summary>메이플이 켜져 있는지, 지금 메이플 창을 쓰고 있는지만 본다.
+/// 게임 프로세스를 열거나 건드리지 않고, 게임 창의 위치와 크기도 읽지 않는다.</summary>
 static class Game
 {
-    delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
-    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
-
     /// <summary>지금 켜져 있는 메이플 프로세스 번호들.</summary>
     static HashSet<uint> MaplePids()
     {
         var set = new HashSet<uint>();
         foreach (var p in Process.GetProcessesByName("MapleStory")) { set.Add((uint)p.Id); p.Dispose(); }
         return set;
-    }
-
-    /// <summary>게임 화면 영역. 게임이 꺼져 있거나 최소화되어 있으면 null.</summary>
-    public static Rectangle? Area()
-    {
-        // 한 틱 안에서 여러 곳이 잇달아 물으면 방금 찾은 값을 그대로 준다 (프로세스 목록을 매번 다시 훑지 않게)
-        long now = Environment.TickCount64;
-        if (now - areaAt < 100) return area;
-        area = FindArea();
-        areaAt = Environment.TickCount64;
-        return area;
-    }
-
-    static Rectangle? area;
-    static long areaAt = -1000;
-
-    static Rectangle? FindArea()
-    {
-        var pids = MaplePids();
-        if (pids.Count == 0) return null;
-
-        Rectangle? best = null;
-        EnumWindows((h, _) =>
-        {
-            GetWindowThreadProcessId(h, out uint pid);
-            if (!pids.Contains(pid) || !IsWindowVisible(h) || IsIconic(h)) return true;
-            if (!GetClientRect(h, out var r)) return true;
-            var pt = new POINT();
-            if (!ClientToScreen(h, ref pt)) return true;
-            var rect = new Rectangle(pt.X, pt.Y, r.R - r.L, r.B - r.T);
-            // 로딩 창 같은 작은 창은 건너뛰고 가장 큰 창을 게임 화면으로 본다
-            if (rect.Width >= 640 && rect.Height >= 400 && (best == null || rect.Width * rect.Height > best.Value.Width * best.Value.Height))
-                best = rect;
-            return true;
-        }, IntPtr.Zero);
-        return best;
     }
 
     static HashSet<uint> fgPids = new();
@@ -105,8 +60,4 @@ static class Game
         }
         return running;
     }
-
-    /// <summary>게임 가로 1920일 때 1배. 바 크기와 글꼴에 곱한다.</summary>
-    public static float ZoomFor(Rectangle game, int dpi) =>
-        UI.Balance(game.Width / 1920f / (dpi / 96f));
 }

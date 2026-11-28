@@ -87,10 +87,10 @@ public sealed class NoticeStrip : Form
         DoubleBuffered = true;
         Cursor = Cursors.Hand;
         Opacity = 0;
-        // 바가 숨어 있으면 게임 화면(없으면 주 모니터) 위 가운데에 띄운다
+        // 바가 숨어 있으면 주 모니터 위 가운데에 띄운다
         if (!bar.Visible || bar.WindowState == FormWindowState.Minimized)
         {
-            var area = Game.Area() ?? Screen.PrimaryScreen!.WorkingArea;
+            var area = Screen.PrimaryScreen!.WorkingArea;
             hiddenTop = new Point(area.Left + area.Width / 2, area.Top + S(6));
         }
         Place(0);

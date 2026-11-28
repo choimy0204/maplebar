@@ -1,4 +1,4 @@
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -46,8 +46,8 @@ sealed class ClockForm : Form
         BuildMenu();
     }
 
-    /// <summary>보여야 하면 띄우고 게임 창을 따라 자리를 맞춘다. 바의 게임 확인 타이머(0.5초)에서 부른다.</summary>
-    public void Sync(bool want, Rectangle? game)
+    /// <summary>보여야 하면 띄우고 제자리에 둔다. 바의 게임 확인 타이머(0.5초)에서 부른다.</summary>
+    public void Sync(bool want)
     {
         want &= st.ClockOn;
         if (!want)
@@ -55,19 +55,18 @@ sealed class ClockForm : Form
             if (Visible) { Hide(); tick.Stop(); }
             return;
         }
-        if (!Visible) { Draw(DateTime.Now); pos = Home(game); } // 크기를 먼저 알아야 제자리에 처음부터 뜬다
+        if (!Visible) { Draw(DateTime.Now); pos = Home(); } // 크기를 먼저 알아야 제자리에 처음부터 뜬다
         Redraw(force: !Visible);
-        if (dragFrom == null) MoveTo(Home(game));
+        if (dragFrom == null) MoveTo(Home());
         if (!tick.Enabled) tick.Start();
     }
 
-    // ── 자리: 게임 창 기준 비율로 기억한다 (해상도나 창 위치가 바뀌어도 같은 곳) ──
-    Rectangle? lastGame;
+    // ── 자리: 주 모니터 기준 비율로 기억한다 (게임 창 위치는 읽지 않는다) ──
+    static Rectangle Area => Screen.PrimaryScreen!.WorkingArea;
 
-    Point Home(Rectangle? game)
+    Point Home()
     {
-        lastGame = game;
-        var area = game ?? Screen.PrimaryScreen!.WorkingArea;
+        var area = Area;
         // 기본: 오른쪽 위 구석
         double fx = st.ClockFX ?? double.NaN, fy = st.ClockFY ?? double.NaN;
         int cx = double.IsNaN(fx) ? area.Right - S(14) - (size.Width - 2 * M) / 2 : area.Left + (int)Math.Round(fx * area.Width);
@@ -82,7 +81,7 @@ sealed class ClockForm : Form
 
     void SaveHome()
     {
-        var area = lastGame ?? Screen.PrimaryScreen!.WorkingArea;
+        var area = Area;
         st.ClockFX = (pos.X + size.Width / 2 - area.Left) / (double)area.Width;
         st.ClockFY = (pos.Y + M - area.Top) / (double)area.Width;
         st.Save();
@@ -281,7 +280,7 @@ sealed class ClockForm : Form
         ToolStripMenuItem Check(string text, Func<bool> get, Action<bool> set)
         {
             var it = new ToolStripMenuItem(text) { CheckOnClick = true };
-            it.CheckedChanged += (_, _) => { if (it.Checked == get()) return; set(it.Checked); st.Save(); Redraw(force: true); MoveTo(Home(lastGame)); };
+            it.CheckedChanged += (_, _) => { if (it.Checked == get()) return; set(it.Checked); st.Save(); Redraw(force: true); MoveTo(Home()); };
             menu.Opening += (_, _) => it.Checked = get();
             return it;
         }
@@ -289,8 +288,8 @@ sealed class ClockForm : Form
         menu.Items.Add(Check("날짜 보기", () => st.ClockDate, v => st.ClockDate = v));
         menu.Items.Add(Check("24시간으로 보기", () => st.Clock24, v => st.Clock24 = v));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("처음 자리로", null, (_, _) => { st.ClockFX = st.ClockFY = null; st.Save(); MoveTo(Home(lastGame)); });
-        menu.Items.Add("시계 숨기기", null, (_, _) => { st.ClockOn = false; st.Save(); Sync(false, null); });
+        menu.Items.Add("처음 자리로", null, (_, _) => { st.ClockFX = st.ClockFY = null; st.Save(); MoveTo(Home()); });
+        menu.Items.Add("시계 숨기기", null, (_, _) => { st.ClockOn = false; st.Save(); Sync(false); });
         menu.Opened += (_, _) => menuOpen = true;
         menu.Closed += (_, _) => menuOpen = false;
         ContextMenuStrip = menu;

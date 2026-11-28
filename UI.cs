@@ -28,20 +28,6 @@ public static class UI
     /// <summary>배율을 곱해 반올림한 픽셀 수. 창마다 있는 S()가 이걸 부른다.</summary>
     public static int Scale(float v, float sc) => (int)Math.Round(v * sc);
 
-    public static float FitZoom(Screen s, int dpi)
-    {
-        float logical = s.WorkingArea.Width / (dpi / 96f);
-        return Balance(logical / 1920f);
-    }
-
-    /// <summary>
-    /// 화면 폭 비율(1920 = 1)을 바·창 크기로 바꾼다. 1920보다 크면 그대로 키우고,
-    /// 작으면 덜 줄인다: 메이플 UI는 해상도를 낮춰도 크기가 그대로라, 바만 정비례로 줄면 글자가 너무 작아진다.
-    /// 1366 → 0.84 · 1280 → 0.82 · 1024 → 0.74 (예전엔 0.71 · 0.67 · 0.53)
-    /// </summary>
-    public static float Balance(float ratio) =>
-        ratio >= 1f ? Math.Min(ratio, 1.5f) : Math.Max(0.7f, 0.45f + 0.55f * ratio);
-
     /// <summary>다크 모드. 바를 만들 때 설정에서 읽는다. 창은 만들 때의 색을 쓰므로 바꾸면 바와 작은 창을 다시 만든다.</summary>
     public static bool Dark;
 

@@ -52,8 +52,8 @@ sealed class PendantAsk : Form
         ClientSize = new Size(ClientSize.Width, by + yes.Height + S(16));
         Controls.AddRange(new Control[] { bar, title, sub, yes, no });
 
-        // 게임 화면 위쪽 가운데 (게임이 없으면 주 모니터)
-        var area = Game.Area() ?? Screen.PrimaryScreen!.WorkingArea;
+        // 주 모니터 위쪽 가운데
+        var area = Screen.PrimaryScreen!.WorkingArea;
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + area.Height / 6);
         Paint += (_, e) => e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         HandleCreated += (_, _) => UI.RoundCorners(Handle);

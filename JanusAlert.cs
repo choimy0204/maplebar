@@ -63,15 +63,7 @@ static class JanusAlert
         var screens = pick == null || pick.Count == 0 || pick.Contains("ALL")
             ? all : all.Where(s => pick.Contains(s.DeviceName)).ToArray();
         if (screens.Length == 0) screens = all;
-        bool everyScreen = screens.Length == all.Length;
         var areas = screens.Select(s => s.Bounds).ToList();
-        if (Game.Area() is Rectangle gr)
-        {
-            var c = new Point(gr.X + gr.Width / 2, gr.Y + gr.Height / 2);
-            int gi = areas.FindIndex(r => r.Contains(c));
-            if (gi >= 0) areas[gi] = gr;
-            else if (everyScreen) areas.Add(gr);
-        }
         int t = Math.Max(8, (int)Math.Round(64 * sc));
         var sets = areas.Select(area =>
         {
