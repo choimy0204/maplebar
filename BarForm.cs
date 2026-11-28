@@ -702,58 +702,11 @@ public class BarForm : Form
         dragging = true;
         SendMessage(Handle, 0xA1 /*WM_NCLBUTTONDOWN*/, (IntPtr)2 /*HTCAPTION*/, IntPtr.Zero); // 놓을 때까지 돌아오지 않는다
         dragging = false;
-        guide?.Hide();
-        // 게임 화면 안에 놓으면 그 자리를 게임 기준으로 기억하고 따라다닌다. 밖에 놓으면 따라다니지 않는다
-        if (Game.Area() is Rectangle g)
-        {
-            var center = new Point(Left + Width / 2, Top + S(10));
-            settings.GameFollow = g.Contains(center);
-            if (settings.GameFollow)
-            {
-                settings.GameDX = (center.X - (g.Left + g.Width / 2)) / (double)g.Width;
-                settings.GameDY = (Top - g.Top) / (double)g.Width;
-            }
-            settings.Save();
-        }
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct MoveRect { public int L, T, R, B; }
-    DragGuide? guide;
-
-    /// <summary>끄는 동안: 게임 화면 가운데에 세로선을 보이고, 가까이 오면 가운데에 딱 붙인다.
-    /// 게임 화면 밖이면(놓아도 따라다니지 않는 자리) 선을 숨긴다.</summary>
-    void OnDragMoving(IntPtr lp)
-    {
-        var r = Marshal.PtrToStructure<MoveRect>(lp);
-        // 바가 게임 창 위쪽 테두리 근처에 걸쳐 있어도 보이게 넉넉히 본다
-        int mx = (r.L + r.R) / 2;
-        if (Game.Area() is not Rectangle g || mx < g.Left || mx > g.Right || r.B < g.Top - S(60) || r.T > g.Bottom) { guide?.Hide(); return; }
-        int gc = g.Left + g.Width / 2, cx = (r.L + r.R) / 2;
-        bool on = Math.Abs(cx - gc) <= S(14);
-        if (on && cx != gc) { int d = gc - cx; r.L += d; r.R += d; Marshal.StructureToPtr(r, lp, false); }
-        guide ??= new DragGuide();
-        guide.Place(gc, r.B + S(4), Math.Min(g.Bottom, r.B + S(70)), Math.Max(2, S(2)), on);
-    }
-
-    // ── 메이플 창 따라가기 ──
+    // 바는 사용자가 놓은 자리에 그대로 둔다 (게임 창을 따라다니지 않는다)
     bool dragging;
     readonly System.Windows.Forms.Timer gameTimer = new() { Interval = 500 };
-
-    Point GameAnchor(Rectangle g)
-    {
-        double dx = settings.GameDX ?? 0, dy = settings.GameDY ?? 6 / 1920.0;
-        int cx = g.Left + g.Width / 2 + (int)Math.Round(dx * g.Width);
-        return new Point(cx - Width / 2, g.Top + (int)Math.Round(dy * g.Width));
-    }
-
-    void FollowGame()
-    {
-        if (dragging || !Visible || WindowState == FormWindowState.Minimized || musicDock?.Floating == true && MouseButtons != MouseButtons.None) return;
-        if (Game.Area() is not Rectangle g) return;
-        if (!settings.GameFollow) return;
-        var p = GameAnchor(g);
-        if (p != Location) Location = p;
-    }
 
     // ── 바 크기: 양 끝을 끌어서 바꾼다 ──
     const float MinZoom = 0.6f, MaxZoom = 2f;
@@ -914,7 +867,7 @@ public class BarForm : Form
         base.OnLoad(e);
         LayoutBar();
         Location = InitialLocation();
-        gameTimer.Tick += (_, _) => { CheckGame(); FollowGame(); SyncClock(); };
+        gameTimer.Tick += (_, _) => { CheckGame(); SyncClock(); };
         PrepareHiddenStart();
         AutoStart.Init();
         ListenForSecondLaunch();
@@ -964,7 +917,7 @@ public class BarForm : Form
         };
     }
 
-    /// <summary>처음 놓을 자리: 저장된 자리, 없으면 주 화면 위 가운데. 게임 따라가기가 켜져 있으면 게임 창 기준.</summary>
+    /// <summary>처음 놓을 자리: 저장된 자리, 없으면 주 화면 위 가운데.</summary>
     Point InitialLocation()
     {
         var wa = Screen.PrimaryScreen!.WorkingArea;
@@ -977,7 +930,6 @@ public class BarForm : Form
             else if (wa.Contains(wa.Left + wa.Width / 2, by + 10))
                 pos = new Point(pos.X, by); // 예전 저장값은 가로를 화면 가운데로 되돌린다
         }
-        if (settings.GameFollow && Game.Area() is Rectangle game) pos = GameAnchor(game);
         return pos;
     }
 
@@ -1226,7 +1178,6 @@ public class BarForm : Form
             ToggleBar();
             return;
         }
-        if (m.Msg == 0x0216 /*WM_MOVING*/ && dragging) { OnDragMoving(m.LParam); m.Result = (IntPtr)1; return; }
         base.WndProc(ref m);
     }
 
@@ -1239,7 +1190,6 @@ public class BarForm : Form
         UnregisterHotKey(Handle, HotkeyId);
         if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; }
         clock?.Close(); clock = null;
-        guide?.Close(); guide = null;
         base.OnFormClosing(e);
     }
 

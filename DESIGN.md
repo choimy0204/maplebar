@@ -47,7 +47,6 @@
 | `SearchBox` | SearchBox.cs | 바의 닉네임 검색칸: 둥근 테두리 + 돋보기 + 아래 `RecentDrop` |
 | `TimerChip` | TimerChip.cs | 바의 남은 시간 칩 (둥근 직사각형, 버프 20분 주황 · 10분 노랑) |
 | `AlphaSlider` | AlphaSlider.cs | 사이트 창 제목 줄의 작은 투명도 막대 |
-| `DragGuide` | DragGuide.cs | 바를 끄는 동안 보이는 가운데 세로선 (가운데에 붙으면 주황) |
 | `GooWindow` 계열 | ChipFloat.cs | 떼어 낸 알림 칩. 여러 판이 붙으면 한 몸처럼 보이고, 떼고 붙일 때 움직임이 있다 |
 | `RoundMenuRenderer` / `CardMenuRenderer` | UI.cs | 톱니 메뉴 등 둥근 메뉴 |
 
@@ -75,7 +74,6 @@
 - 바 아래로 넓게 펼쳐지는 메뉴 → `MegaMenuForm.cs`
 - 남은 시간 칩 → `TimerChip.cs`
 - 떼어 둔 칩과 붙고 떨어지는 움직임 → `ChipFloat.cs`
-- 바를 끌 때 보이는 가운데 세로선 → `DragGuide.cs`
 - 바 아래 새 글 알림 띠 → `NoticeStrip.cs`
 - 뮤직 칸 꺼내기 (물방울 움직임) → `MusicFloat.cs` + `MusicDock.Draw.cs`
 - 가사 카드 → `LyricsCard.cs`
@@ -114,7 +112,7 @@
 ## 화면별 디자인
 
 ### 바
-- 메뉴 항목을 끌어서 순서를 바꾼다. 바를 끄는 동안 가운데 세로선(`DragGuide`)이 보인다.
+- 메뉴 항목을 끌어서 순서를 바꾼다.
 - 설정 버튼 왼쪽에 종 모양 알림 스위치(`RectSwitch`)가 있다.
 - 닉네임 칩은 없앴다. 검색칸을 누르면 아래로 최근 검색 목록이 펼쳐진다.
   - 줄 왼쪽 ☆/★는 별표다. 별표한 캐릭터는 검색칸이 비어 있을 때 기본으로 불러온다. 하나만 고를 수 있고, 다시 누르면 꺼진다.
