@@ -88,6 +88,7 @@
 - 야누스 화면 테두리 알림 → `JanusAlert.cs`
 - 정펜 미착용 창 → `PendantAsk.cs`
 - 작은 시계 → `ClockForm.cs`
+- 시계 여러 개 설정 (이름·서울 기준 시간 차이, 넘겨 보기·모아 보기) → `ClockSetForm.cs`
 - 자기계발 카드 → `StudyCard.cs`
 
 ### 도구

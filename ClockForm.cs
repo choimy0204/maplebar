@@ -9,7 +9,8 @@ namespace MapleBar;
 
 /// <summary>
 /// 게임 화면 위에 떠 있는 작은 시계 (메이플에는 시계가 없다).
-/// 끌어서 옮기면 게임 창 안의 그 자리를 기억하고 게임 창을 따라간다. 오른쪽 버튼으로 모양을 고른다.
+/// 끌어서 옮기면 그 자리를 기억한다. 오른쪽 버튼으로 모양을 고른다.
+/// 시계 여러 개 보기를 켜면 서울 기준 시간 차이를 둔 시계들을 넘겨 보거나 모아 본다.
 /// 눌러도 게임에서 키보드를 빼앗지 않는다.
 /// </summary>
 sealed class ClockForm : Form
@@ -55,7 +56,7 @@ sealed class ClockForm : Form
             if (Visible) { Hide(); tick.Stop(); }
             return;
         }
-        if (!Visible) { Draw(DateTime.Now); pos = Home(); } // 크기를 먼저 알아야 제자리에 처음부터 뜬다
+        if (!Visible) { DrawNow(); pos = Home(); } // 크기를 먼저 알아야 제자리에 처음부터 뜬다
         Redraw(force: !Visible);
         if (dragFrom == null) MoveTo(Home());
         if (!tick.Enabled) tick.Start();
@@ -108,13 +109,60 @@ sealed class ClockForm : Form
         return f;
     }
 
+    // ── 시계 여러 개 (시계 설정에서 켠다) ──
+    public const int MaxClocks = 5;
+    readonly record struct Face(DateTime Time, string? Name);
+
+    /// <summary>시계 이름. 비워 두면 "서울", "서울 +3"처럼 시간 차이로 부른다</summary>
+    public static string NameOf(ClockZone z, int i) =>
+        !string.IsNullOrWhiteSpace(z.Name) ? z.Name.Trim() : i == 0 ? "서울" : "서울 " + Gap(z.Minutes);
+
+    /// <summary>시간 차이 글자: +3, -1, +5:30</summary>
+    public static string Gap(int m)
+    {
+        int a = Math.Abs(m);
+        return (m < 0 ? "-" : "+") + (a % 60 == 0 ? $"{a / 60}" : $"{a / 60}:{a % 60:00}");
+    }
+
+    /// <summary>보여 줄 시계들과 폭을 맞출 모든 시계. 넘겨 보기면 지금 차례(page) 하나만 보인다 (아니면 page = -1)</summary>
+    (List<Face> shown, List<Face> all, int page) Faces()
+    {
+        if (!st.ClockCustom) { var one = new List<Face> { new(DateTime.Now, null) }; return (one, one, -1); }
+        var seoul = DateTime.UtcNow.AddHours(9); // PC 시간대와 상관없이 서울 시각
+        var zs = st.Clocks.Take(MaxClocks).ToList();
+        if (zs.Count == 0) zs.Add(new ClockZone());
+        var all = zs.Select((z, i) => (z, i)).Where(p => p.z.Show)
+            .Select(p => new Face(seoul.AddMinutes(p.i == 0 ? 0 : p.z.Minutes), NameOf(p.z, p.i))).ToList();
+        if (all.Count == 0) all.Add(new Face(seoul, NameOf(zs[0], 0))); // 다 끄면 서울 시계 하나
+        if (st.ClockMode == 1 || all.Count == 1) return (all, all, -1);
+        int sec = Math.Clamp(st.ClockPageSec, 1, 60);
+        int page = (int)(Environment.TickCount64 / 1000 / sec % all.Count);
+        return (new List<Face> { all[page] }, all, page);
+    }
+
+    Bitmap DrawNow() { var (shown, all, page) = Faces(); return Draw(shown, all, page); }
+
+    /// <summary>시계 설정이 바뀌면 바로 다시 그리고 제자리에 둔다</summary>
+    public void Restyle()
+    {
+        if (!Visible) return;
+        Redraw(force: true);
+        if (dragFrom == null) MoveTo(Home());
+    }
+
     void Redraw(bool force = false)
     {
-        var now = DateTime.Now;
-        string key = now.ToString(st.ClockSeconds ? "yyyyMMddHHmmss" : "yyyyMMddHHmm") + st.Clock24 + st.ClockDate + st.ClockSeconds + hover;
+        var (shown, all, page) = Faces();
+        var kb = new System.Text.StringBuilder();
+        foreach (var f in shown) kb.Append(f.Time.ToString(st.ClockSeconds ? "yyyyMMddHHmmss" : "yyyyMMddHHmm")).Append(f.Name).Append('|');
+        foreach (var f in all) kb.Append(f.Name).Append('|');
+        kb.Append(page).Append(st.Clock24).Append(st.ClockDate).Append(st.ClockSeconds).Append(st.ClockVertical).Append(hover);
+        string key = kb.ToString();
         if (!force && key == drawnKey) { KeepTop(); return; }
         drawnKey = key;
-        Present(Draw(now));
+        var old = size;
+        Present(Draw(shown, all, page));
+        if (size != old && dragFrom == null) MoveTo(Home()); // 시계 수나 폭이 바뀌면 같은 가운데를 지킨다
     }
 
     static float Ascent(Font f) => f.Size * f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style);
@@ -122,29 +170,31 @@ sealed class ClockForm : Form
 
     // 유리판 둥근 네모: 왼쪽 주황 띠 · 큰 시각 | 세로선 | 오전/오후(주황) · 날짜
     // 연한 연기색 위에 흰 빛을 얹어 어떤 배경에서도 흰 글씨가 읽히게 한다
-    Bitmap Draw(DateTime now)
+    Bitmap Draw(List<Face> shown, List<Face> all, int page)
     {
         bool h24 = st.Clock24, sec = st.ClockSeconds, date = st.ClockDate;
-        string hm = now.ToString(h24 ? "H:mm" : "h:mm", Ko);
-        string ss = ":" + now.ToString("ss");
-        string? top = h24 ? null : (now.Hour < 12 ? "오전" : "오후");
-        string? bottom = date ? now.ToString("M월 d일 ddd", Ko) : null;
-        if (top == null && bottom == null && date) top = now.ToString("dddd", Ko);
-
         var pg = probeG;
         float W(string s, Font f) => pg.MeasureString(s, f, PointF.Empty, fmt).Width;
 
-        // 폭은 가장 넓은 값 기준 (분·날짜가 바뀔 때마다 들썩이지 않게)
+        // 폭은 가장 넓은 값과 모든 시계 이름 기준 (분·날짜·차례가 바뀔 때마다 들썩이지 않게)
         float bigW = W(h24 ? "23:59" : "12:59", bigFont);
         float secW = sec ? S(2) + W(":59", secFont) : 0;
-        float colW = Math.Max(top == null ? 0 : W("오후", smallFont), bottom == null ? 0 : W("12월 31일 수", dateFont));
-        bool col = top != null || bottom != null;
+        float topW = h24 ? 0 : W("오후", smallFont);
+        foreach (var f in all)
+            if (f.Name != null) topW = Math.Max(topW, W(f.Name, smallFont) + (h24 ? 0 : W(" 오후", smallFont)));
+        float colW = Math.Max(topW, date ? W("12월 31일 수", dateFont) : 0);
+        bool col = colW > 0;
         int stripe = S(4), padL = S(20), padR = S(20), gap = S(14);
         float digitH = bigFont.Size * 0.72f;              // 숫자 실제 높이
         float digitTop = Ascent(bigFont) - digitH;        // 줄 위쪽에서 숫자 윗면까지
         int cardW = (int)Math.Ceiling(padL + bigW + secW + (col ? gap * 2 + Math.Max(1, sc) + colW : 0) + padR);
         int cardH = (int)Math.Ceiling(digitH + S(30));
-        size = new Size(cardW + 2 * M, cardH + 2 * M);
+        // 모아 보기는 시계 판을 가로로 늘어놓거나 세로로 쌓는다
+        int n = shown.Count, between = S(10);
+        bool vert = st.ClockVertical;
+        int allW = vert ? cardW : n * cardW + (n - 1) * between;
+        int allH = vert ? n * cardH + (n - 1) * between : cardH;
+        size = new Size(allW + 2 * M, allH + 2 * M);
 
         // 그림판은 다시 쓴다. 크기가 바뀔 때만 새로 만든다 (아래에서 투명하게 지우고 처음부터 그린다)
         if (bmp == null || bmp.Size != size)
@@ -157,70 +207,99 @@ sealed class ClockForm : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.Clear(Color.Transparent);
-
-        var card = new RectangleF(M, M, cardW, cardH);
-        float r = S(14);
-        // 부드럽게 퍼지는 그림자
-        for (int i = 8; i >= 1; i--)
-        {
-            var sr = card; sr.Inflate(i * sc, i * sc); sr.Offset(0, S(4));
-            using var sp = UI.RoundRect(sr, r + i * sc);
-            g.FillPath(shadowBrush, sp);
-        }
-        using (var cp = UI.RoundRect(card, r))
-        {
-            using (var smoke = new SolidBrush(Color.FromArgb(hover ? 175 : 160, 22, 18, 34))) g.FillPath(smoke, cp);
-            using (var glass = new LinearGradientBrush(card, Color.FromArgb(hover ? 50 : 40, 255, 255, 255), Color.FromArgb(hover ? 18 : 10, 255, 255, 255), 90f)) g.FillPath(glass, cp);
-            // 왼쪽 주황 띠 (판 모서리를 따라 잘린다)
-            var keep = g.Clip;
-            g.SetClip(cp);
-            using (var ob = new LinearGradientBrush(new RectangleF(card.X, card.Y - 1, stripe, card.Height + 2), Color.FromArgb(255, 197, 107), Color.FromArgb(255, 122, 26), 90f))
-                g.FillRectangle(ob, card.X, card.Y, stripe, card.Height);
-            g.Clip = keep;
-            using var edge = new Pen(Color.FromArgb(105, 255, 255, 255), Math.Max(1, sc));
-            using var ep = UI.RoundRect(RectangleF.Inflate(card, -0.5f, -0.5f), r - 0.5f); g.DrawPath(edge, ep); // 1px 선을 픽셀 칸 안에
-        }
-        // 윗면 빛 반사 한 줄
-        var hl = RectangleF.Inflate(card, -sc, -sc);
-        using (var hp = UI.RoundRect(hl, r - sc))
-        using (var hb = new LinearGradientBrush(new RectangleF(hl.X, hl.Y - 1, hl.Width, hl.Height / 2 + 2), Color.FromArgb(90, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
-        using (var hpen = new Pen(hb, Math.Max(1, sc)))
-            g.DrawPath(hpen, hp);
-
-        void Text(string s, Font f, Color c, float tx, float ty)
-        {
-            tx = (float)Math.Round(tx); ty = (float)Math.Round(ty); // 픽셀에 맞춰야 글씨가 번지지 않는다
-            using var tb = new SolidBrush(c);
-            g.DrawString(s, f, tb, tx, ty, fmt);
-        }
-        // 숫자는 글자 모양 그대로 칠한다: 반투명 판 위에 글자를 찍으면 가장자리가 뿌옇게 번진다.
-        // 얇은 어두운 테두리를 먼저 둘러 밝은 배경 위에서도 또렷하게 한다.
-        void Digits(string s, Font f, Color c, float tx, float ty)
-        {
-            using var p = new GraphicsPath();
-            p.AddString(s, f.FontFamily, (int)f.Style, f.Size, new PointF((float)Math.Round(tx), (float)Math.Round(ty)), fmt);
-            using (var rim = new Pen(Color.FromArgb(120, 8, 4, 18), Math.Max(2f, 2.5f * sc)) { LineJoin = LineJoin.Round })
-                g.DrawPath(rim, p);
-            using var tb = new SolidBrush(c);
-            g.FillPath(tb, p);
-        }
-        float x = card.Left + padL, y = card.Top + (cardH - digitH) / 2f, baseY = y + digitH;
-        Digits(hm, bigFont, Color.White, x, y - digitTop);
-        float tx = x + W(hm, bigFont);
-        if (sec) { tx += S(2); Digits(ss, secFont, Color.FromArgb(235, 255, 255, 255), tx, baseY - Ascent(secFont) + S(1)); }
-        if (col)
-        {
-            float lx = (float)Math.Round(x + bigW + secW + gap) + 0.5f;
-            using (var lp = new Pen(Color.FromArgb(100, 255, 255, 255), Math.Max(1, sc)))
-                g.DrawLine(lp, lx, card.Top + S(13), lx, card.Bottom - S(13));
-            float cx = lx + Math.Max(1, sc) + gap;
-            var orange = Color.FromArgb(255, 197, 107);
-            float th = top == null ? 0 : LineH(smallFont), bh = bottom == null ? 0 : LineH(dateFont);
-            float cy = card.Top + (cardH - th - bh - (top != null && bottom != null ? S(1) : 0)) / 2f;
-            if (top != null) { Text(top, smallFont, h24 ? Color.FromArgb(215, 255, 255, 255) : orange, cx, cy); cy += th + S(1); }
-            if (bottom != null) Text(bottom, dateFont, Color.FromArgb(245, 255, 255, 255), cx, cy);
-        }
+        for (int i = 0; i < n; i++)
+            Card(new RectangleF(M + (vert ? 0 : i * (cardW + between)), M + (vert ? i * (cardH + between) : 0), cardW, cardH), shown[i]);
         return b;
+
+        // 시계 판 하나
+        void Card(RectangleF card, Face face)
+        {
+            var now = face.Time;
+            string hm = now.ToString(h24 ? "H:mm" : "h:mm", Ko);
+            string ss = ":" + now.ToString("ss");
+            string? ampm = h24 ? null : (now.Hour < 12 ? "오전" : "오후");
+            string? bottom = date ? now.ToString("M월 d일 ddd", Ko) : null;
+            bool top = face.Name != null || ampm != null;
+            float r = S(14);
+            // 부드럽게 퍼지는 그림자
+            for (int i = 8; i >= 1; i--)
+            {
+                var sr = card; sr.Inflate(i * sc, i * sc); sr.Offset(0, S(4));
+                using var sp = UI.RoundRect(sr, r + i * sc);
+                g.FillPath(shadowBrush, sp);
+            }
+            using (var cp = UI.RoundRect(card, r))
+            {
+                using (var smoke = new SolidBrush(Color.FromArgb(hover ? 175 : 160, 22, 18, 34))) g.FillPath(smoke, cp);
+                using (var glass = new LinearGradientBrush(card, Color.FromArgb(hover ? 50 : 40, 255, 255, 255), Color.FromArgb(hover ? 18 : 10, 255, 255, 255), 90f)) g.FillPath(glass, cp);
+                // 왼쪽 주황 띠 (판 모서리를 따라 잘린다)
+                var keep = g.Clip;
+                g.SetClip(cp);
+                using (var ob = new LinearGradientBrush(new RectangleF(card.X, card.Y - 1, stripe, card.Height + 2), Color.FromArgb(255, 197, 107), Color.FromArgb(255, 122, 26), 90f))
+                    g.FillRectangle(ob, card.X, card.Y, stripe, card.Height);
+                g.Clip = keep;
+                using var edge = new Pen(Color.FromArgb(105, 255, 255, 255), Math.Max(1, sc));
+                using var ep = UI.RoundRect(RectangleF.Inflate(card, -0.5f, -0.5f), r - 0.5f); g.DrawPath(edge, ep); // 1px 선을 픽셀 칸 안에
+            }
+            // 윗면 빛 반사 한 줄
+            var hl = RectangleF.Inflate(card, -sc, -sc);
+            using (var hp = UI.RoundRect(hl, r - sc))
+            using (var hb = new LinearGradientBrush(new RectangleF(hl.X, hl.Y - 1, hl.Width, hl.Height / 2 + 2), Color.FromArgb(90, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
+            using (var hpen = new Pen(hb, Math.Max(1, sc)))
+                g.DrawPath(hpen, hp);
+
+            void Text(string s, Font f, Color c, float tx, float ty)
+            {
+                tx = (float)Math.Round(tx); ty = (float)Math.Round(ty); // 픽셀에 맞춰야 글씨가 번지지 않는다
+                using var tb = new SolidBrush(c);
+                g.DrawString(s, f, tb, tx, ty, fmt);
+            }
+            // 숫자는 글자 모양 그대로 칠한다: 반투명 판 위에 글자를 찍으면 가장자리가 뿌옇게 번진다.
+            // 얇은 어두운 테두리를 먼저 둘러 밝은 배경 위에서도 또렷하게 한다.
+            void Digits(string s, Font f, Color c, float tx, float ty)
+            {
+                using var p = new GraphicsPath();
+                p.AddString(s, f.FontFamily, (int)f.Style, f.Size, new PointF((float)Math.Round(tx), (float)Math.Round(ty)), fmt);
+                using (var rim = new Pen(Color.FromArgb(120, 8, 4, 18), Math.Max(2f, 2.5f * sc)) { LineJoin = LineJoin.Round })
+                    g.DrawPath(rim, p);
+                using var tb = new SolidBrush(c);
+                g.FillPath(tb, p);
+            }
+            float x = card.Left + padL, y = card.Top + (cardH - digitH) / 2f, baseY = y + digitH;
+            Digits(hm, bigFont, Color.White, x, y - digitTop);
+            float tx = x + W(hm, bigFont);
+            if (sec) { tx += S(2); Digits(ss, secFont, Color.FromArgb(235, 255, 255, 255), tx, baseY - Ascent(secFont) + S(1)); }
+            if (col)
+            {
+                float lx = (float)Math.Round(x + bigW + secW + gap) + 0.5f;
+                using (var lp = new Pen(Color.FromArgb(100, 255, 255, 255), Math.Max(1, sc)))
+                    g.DrawLine(lp, lx, card.Top + S(13), lx, card.Bottom - S(13));
+                float cx = lx + Math.Max(1, sc) + gap;
+                var orange = Color.FromArgb(255, 197, 107);
+                float th = top ? LineH(smallFont) : 0, bh = bottom == null ? 0 : LineH(dateFont);
+                float cy = card.Top + (cardH - th - bh - (top && bottom != null ? S(1) : 0)) / 2f;
+                if (top)
+                {
+                    // 윗줄: 시계 이름(흰색) · 오전/오후(주황)
+                    float nx = cx;
+                    if (face.Name != null) { Text(face.Name, smallFont, Color.FromArgb(225, 255, 255, 255), nx, cy); nx += W(face.Name + " ", smallFont); }
+                    if (ampm != null) Text(ampm, smallFont, orange, nx, cy);
+                    cy += th + S(1);
+                }
+                if (bottom != null) Text(bottom, dateFont, Color.FromArgb(245, 255, 255, 255), cx, cy);
+            }
+            // 넘겨 보기: 아래쪽 가운데 점으로 몇 번째 시계인지 보여 준다
+            if (page >= 0)
+            {
+                float dr = Math.Max(1.5f, 2f * sc), step = S(8);
+                float x0 = card.Left + card.Width / 2f - (all.Count - 1) * step / 2f, dy = card.Bottom - S(6);
+                for (int k = 0; k < all.Count; k++)
+                {
+                    using var db = new SolidBrush(Color.FromArgb(k == page ? 235 : 80, 255, 255, 255));
+                    g.FillEllipse(db, x0 + k * step - dr, dy - dr, dr * 2, dr * 2);
+                }
+            }
+        }
     }
 
     // ── 화면에 올리기 (반투명 가장자리까지) ──
@@ -287,6 +366,8 @@ sealed class ClockForm : Form
         menu.Items.Add(Check("초 보기", () => st.ClockSeconds, v => st.ClockSeconds = v));
         menu.Items.Add(Check("날짜 보기", () => st.ClockDate, v => st.ClockDate = v));
         menu.Items.Add(Check("24시간으로 보기", () => st.Clock24, v => st.Clock24 = v));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("시계 여러 개 설정", null, (_, _) => ClockSetForm.Open(st, Restyle));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("처음 자리로", null, (_, _) => { st.ClockFX = st.ClockFY = null; st.Save(); MoveTo(Home()); });
         menu.Items.Add("시계 숨기기", null, (_, _) => { st.ClockOn = false; st.Save(); Sync(false); });

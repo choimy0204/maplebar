@@ -46,6 +46,12 @@ public class Settings
     public bool Clock24 { get; set; } = false;
     public double? ClockFX { get; set; }
     public double? ClockFY { get; set; }
+    // 시계 여러 개: 켜기, 보는 방법(0 넘겨 보기, 1 모아 보기), 넘기는 간격(초), 모아 보기 방향
+    public bool ClockCustom { get; set; }
+    public int ClockMode { get; set; }
+    public int ClockPageSec { get; set; } = 5;
+    public bool ClockVertical { get; set; }
+    public List<ClockZone> Clocks { get; set; } = new() { new ClockZone() };
     // 알림 소리: 켜기와 크기(%)
     public bool SoundOn { get; set; } = true;
     public int SoundVol { get; set; } = 60;
@@ -298,6 +304,15 @@ public class Settings
         Recent.Insert(0, name);
         if (Recent.Count > 10) Recent.RemoveRange(10, Recent.Count - 10);
     }
+}
+
+/// <summary>시계 하나: 이름(비우면 시간 차이로 부른다), 서울 기준 시간 차이(분), 보이기</summary>
+public class ClockZone
+{
+    public string Name { get; set; } = "";
+    public int Minutes { get; set; }
+    /// <summary>끄면 시계에 안 보인다 (설정은 남는다)</summary>
+    public bool Show { get; set; } = true;
 }
 
 /// <summary>즐겨찾기한 브금 한 곡</summary>
