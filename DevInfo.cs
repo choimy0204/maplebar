@@ -47,6 +47,7 @@ sealed class DevInfo : Form
     readonly PictureBox avatar, icon;
     readonly Label name, world, state, ask;
     readonly Panel notes;
+    readonly SlimScroll noteBox;
     readonly Pen border = new(UI.Line);
     bool closed;
 
@@ -107,7 +108,9 @@ sealed class DevInfo : Form
 
         // ── 오른쪽: 공지사항
         var ntitle = new Label { Text = "공지사항", Font = F(11.5f, FontStyle.Bold), ForeColor = UI.Text, AutoSize = true, Location = new Point(rightX, S(18)) };
-        notes = new Panel { Location = new Point(rightX, S(54)), Size = new Size(rightW, ClientSize.Height - S(54) - S(18)), AutoScroll = true };
+        // 공지 글은 높이가 늘어나는 패널에 쌓고, 우리 얇은 스크롤바(SlimScroll)로 내려 본다
+        notes = new Panel { Location = Point.Empty, Size = new Size(rightW - S(12), 0) };
+        noteBox = new SlimScroll(notes, sc) { Location = new Point(rightX, S(54)), Size = new Size(rightW, ClientSize.Height - S(54) - S(18)) };
         NoteText("공지사항을 불러오는 중…");
 
         // 제목 옆에 지금 쓰는 프로그램 버전을 작게 적는다
@@ -133,7 +136,7 @@ sealed class DevInfo : Form
         history.Font = F(9.5f, FontStyle.Bold);
         history.Bounds = new Rectangle(S(18), ask.Bottom + S(8), leftW, S(32));
 
-        Controls.AddRange(new Control[] { x, bar, title, verLabel, card, name, icon, world, state, ask, history, line, ntitle, notes });
+        Controls.AddRange(new Control[] { x, bar, title, verLabel, card, name, icon, world, state, ask, history, line, ntitle, noteBox });
 
         // 빈 곳을 끌어서 옮길 수 있게
         foreach (Control c in new Control[] { this, title, ntitle, bar })
@@ -271,7 +274,10 @@ sealed class DevInfo : Form
     void NoteText(string text)
     {
         notes.Controls.Clear();
-        notes.Controls.Add(new Label { Text = text, Font = F(9), ForeColor = Gray, AutoSize = true, Location = Point.Empty });
+        var l = new Label { Text = text, Font = F(9), ForeColor = Gray, AutoSize = true, Location = Point.Empty };
+        notes.Controls.Add(l);
+        notes.Height = l.PreferredHeight;
+        noteBox.ScrollTo(0);
     }
 
     void ShowNotices(List<Notice>? list)
@@ -280,7 +286,7 @@ sealed class DevInfo : Form
         if (list.Count == 0) { NoteText("아직 공지사항이 없어요"); return; }
         notes.SuspendLayout();
         notes.Controls.Clear();
-        int w = notes.Width - SystemInformation.VerticalScrollBarWidth - S(4), y = 0;
+        int w = notes.Width - S(4), y = 0;
         for (int i = 0; i < list.Count; i++)
         {
             var nt = list[i];
@@ -306,7 +312,9 @@ sealed class DevInfo : Form
             }
             y += S(12);
         }
+        notes.Height = y;
         notes.ResumeLayout();
+        noteBox.ScrollTo(0);
     }
 
     // 코디 그림이 그려질 때까지 기다렸다가 닉네임·서버·그림 주소를 읽는다
