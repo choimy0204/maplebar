@@ -238,11 +238,13 @@ sealed class JanusWatch
     {
         var r = st.Repeats[i];
         if (!r.On || r.Key == 0 || !inGame || r.Sec < RepeatMinSec) return;
+        LastRepeat = i; LastRepeatAt = at;
+        // 엔터 기다리기: 키만으로는 세던 시간을 바꾸지 않고, 10초 안에 엔터를 누르면 그때부터 센다
+        bool wait = r.WaitEnter && r.Key != 0x0D;
+        repeatKeyAt[i] = wait ? at : null;
+        if (wait) return;
         r.Start = at; st.Save();
         repeatNext[i] = null; // 아래에서 새로 계산
-        LastRepeat = i; LastRepeatAt = at;
-        // 엔터 기다리기: 키 뒤 10초 안에 엔터를 누르면 엔터 때부터 다시 센다
-        repeatKeyAt[i] = r.WaitEnter && r.Key != 0x0D ? at : null;
     }
 
     readonly DateTime?[] repeatKeyAt = new DateTime?[RepeatSlots];
@@ -255,7 +257,7 @@ sealed class JanusWatch
             if (repeatKeyAt[i] is not DateTime k) continue;
             repeatKeyAt[i] = null;
             var r = st.Repeats[i];
-            if (!r.On || !r.WaitEnter || r.Start == null || (now - k).TotalSeconds > BuffEnterSec) continue;
+            if (!r.On || !r.WaitEnter || r.Sec < RepeatMinSec || (now - k).TotalSeconds > BuffEnterSec) continue;
             r.Start = now; st.Save();
             repeatNext[i] = null;
             LastRepeat = i; LastRepeatAt = now;
@@ -316,10 +318,12 @@ sealed class JanusWatch
     {
         var o = st.Onces[i];
         if (!o.On || o.Key == 0 || !inGame || o.Sec < 1) return;
-        o.Start = at; st.Save();
         LastOnce = i; LastOnceAt = at;
-        // 엔터 기다리기: 키 뒤 10초 안에 엔터를 누르면 엔터 때부터 다시 센다
-        onceKeyAt[i] = o.WaitEnter && o.Key != 0x0D ? at : null;
+        // 엔터 기다리기: 키만으로는 세던 시간을 바꾸지 않고, 10초 안에 엔터를 누르면 그때부터 센다
+        bool wait = o.WaitEnter && o.Key != 0x0D;
+        onceKeyAt[i] = wait ? at : null;
+        if (wait) return;
+        o.Start = at; st.Save();
     }
 
     void OnceEnter(DateTime now, bool inGame)
@@ -330,7 +334,7 @@ sealed class JanusWatch
             if (onceKeyAt[i] is not DateTime k) continue;
             onceKeyAt[i] = null;
             var o = st.Onces[i];
-            if (!o.On || !o.WaitEnter || o.Start == null || (now - k).TotalSeconds > BuffEnterSec) continue;
+            if (!o.On || !o.WaitEnter || o.Sec < 1 || (now - k).TotalSeconds > BuffEnterSec) continue;
             o.Start = now; st.Save();
             LastOnce = i; LastOnceAt = now;
         }
@@ -545,13 +549,15 @@ sealed class JanusWatch
                 continue;
             }
             bool hit = (buff >> i & 1) != 0 && inGame;
-            // 키를 누르면 엔터를 안 눌러도 쓰인 경우가 있어서 바로 키 시점부터 센다.
-            // 10초 안에 엔터도 누르면 엔터 시점을 남기고, "엔터 때부터 세기"가 켜져 있으면 엔터 시점으로 옮긴다
+            // 엔터 기다림이 꺼져 있으면 키를 누른 때부터 바로 센다.
+            // 켜져 있으면 키 시점만 남기고 세던 시간은 그대로 둔다. 10초 안에 엔터를 누르면 그때부터 센다.
+            // 엔터가 없으면 '알릴 시간'에서 키 시간을 골라 그쪽으로 셀 수 있다
             if (hit)
             {
                 b.KeyAt = now; b.EnterAt = null;
                 buffKeyAt[i] = b.Key == 0x0D ? null : now;
-                Start(i, now);
+                if (b.WaitEnter && b.Key != 0x0D) { st.Save(); LastKey = now; LastKind = "버프"; LastBuff = i; }
+                else Start(i, now);
             }
             else if (inGame && otherKey != 0 && otherKey != b.Key) buffKeyAt[i] = null;
             else if (enter && inGame && buffKeyAt[i] is DateTime k)

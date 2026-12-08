@@ -272,6 +272,7 @@ sealed class JanusForm : Form, IMessageFilter
         };
         new ToolTip { AutoPopDelay = 30000 }.SetToolTip(buffTip,
             "버프를 3개까지 따로 세요. 버프 키를 누르면 그때부터 세고, 10초 안에 엔터도 누르면 엔터 때부터도 같이 세요.\n" +
+            "'엔터를 누르면 엔터 시간으로 알리기'를 켜면 키만 눌러서는 시간이 바뀌지 않고, 엔터를 누를 때부터 세요.\n" +
             "'알릴 시간'에서 둘 중 하나를 고르고, 나중에 바꿔도 돼요. 다시 쓰면 처음부터 다시 세요.\n" +
             "30분은 분홍, 20분은 주황, 10분은 노랑으로 알려 드려요.");
         Controls.Add(buffTip);
