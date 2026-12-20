@@ -16,13 +16,15 @@ public partial class WebWindow : Form
 {
     // [전역] 모든 창이 같은 WebView2 환경(쿠키·로그인·사람 확인)을 함께 쓴다. 만들기에 실패하면 null로 되돌려 다음 창에서 다시 만든다
     static Task<CoreWebView2Environment>? sharedEnv;
+    // 노래 자동 재생 허용 + 디스크에 쌓이는 캐시는 200MB까지만 (넘으면 오래된 것부터 지워진다)
+    const string BrowserArgs = "--autoplay-policy=no-user-gesture-required --disk-cache-size=209715200";
     internal static Task<CoreWebView2Environment> Env =>
         sharedEnv ??= CoreWebView2Environment.CreateAsync(null, Settings.WebDataDir,
             // 바에서 고른 곡이 숨은 창에서 바로 재생되게 한다
 #if DEBUG
-            new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required" + (Environment.GetEnvironmentVariable("MB_DEBUG") == "1" ? " --remote-debugging-port=9333" : "")));
+            new CoreWebView2EnvironmentOptions(BrowserArgs + (Environment.GetEnvironmentVariable("MB_DEBUG") == "1" ? " --remote-debugging-port=9333" : "")));
 #else
-            new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required")); // 배포판은 디버깅 포트를 열지 않는다
+            new CoreWebView2EnvironmentOptions(BrowserArgs)); // 배포판은 디버깅 포트를 열지 않는다
 #endif
 
     // [전역] 지금 열려 있는 사이트 창 전부. 생성자에서 넣고 닫힐 때 뺀다 (UI 스레드에서만 쓴다)
@@ -334,6 +336,7 @@ public partial class WebWindow : Form
         if (!Music.IsMusic(url)) Opacity = Math.Clamp(settings.WinOpacity, 30, 100) / 100.0;
         startUrl = url;
         open.Add(this);
+        WatchIdle(); // WebWindow.Idle.cs
         _ = InitAsync(url);
         if (Webtoon.IsWebtoon(url)) scrollTimer.Start();
     }
@@ -591,15 +594,37 @@ public partial class WebWindow : Form
     static bool IsAdPath(Uri u) =>
         Hosts.Is(u, "maplescouter.com") && u.AbsolutePath.Contains("/ads/", StringComparison.OrdinalIgnoreCase);
 
+    static bool IsAd(Uri u) => IsAdPath(u) || u.Host.AsSpan().ContainsAny(AdHostSet);
+
+    /// <summary>화면에 안 보이게 열어 글만 읽는 페이지를 가볍게 한다: 광고와 끼워 넣은 다른 사이트 화면을 아예 열지 않는다
+    /// (광고 화면은 하나하나가 프로세스로 떠서 메모리를 1GB 넘게 쓴다). 사람 확인 화면은 그대로 둔다.</summary>
+    internal static void Lighten(CoreWebView2 cw, CoreWebView2Environment env, bool noImages)
+    {
+        cw.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        cw.WebResourceRequested += (_, e) =>
+        {
+            if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u) || Hosts.Is(u, "challenges.cloudflare.com")) return;
+            bool heavy = noImages && e.ResourceContext is CoreWebView2WebResourceContext.Image or CoreWebView2WebResourceContext.Media or CoreWebView2WebResourceContext.Font;
+            if (heavy || IsAd(u)) e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
+        };
+        cw.FrameNavigationStarting += (_, e) =>
+        {
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && Hosts.IsWeb(e.Uri) && !Hosts.Is(u, "challenges.cloudflare.com")) e.Cancel = true;
+        };
+    }
+
     static async Task BlockAds(CoreWebView2 cw, CoreWebView2Environment env)
     {
         cw.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         cw.WebResourceRequested += (_, e) =>
         {
-            if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u)) return;
-            var host = u.Host;
-            if (IsAdPath(u) || host.AsSpan().ContainsAny(AdHostSet))
+            if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var u) && IsAd(u))
                 e.Response = env.CreateWebResourceResponse(null, 403, "Blocked", "");
+        };
+        // 끼워 넣은 광고 화면은 열기 전에 멈춘다 (막힌 빈 화면도 프로세스를 하나씩 차지한다)
+        cw.FrameNavigationStarting += (_, e) =>
+        {
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && IsAd(u)) e.Cancel = true;
         };
         // 사이트가 화면을 다시 그리며 head를 바꿔도 숨김 스타일이 남도록 계속 확인한다
         await cw.AddScriptToExecuteOnDocumentCreatedAsync(
@@ -685,6 +710,7 @@ public partial class WebWindow : Form
             q["name"] = name;
             var url = new UriBuilder(src) { Query = q.ToString(), Fragment = "" }.Uri.ToString();
             w.startUrl = url;
+            w.Wake(); // 최소화해 잠든 창도 새 닉네임으로 바꾼다
             if (w.web.CoreWebView2 != null) w.web.CoreWebView2.Navigate(url);
             // 아직 준비 중이면 InitAsync가 startUrl로 연다
         }
@@ -804,6 +830,7 @@ public partial class WebWindow : Form
             bool UsesList(WebWindow w) => w.web.Source!.AbsolutePath.TrimEnd('/') is SiteMenu.BossCutPath or "/ko/item";
             if (scouters.Count > 0)
             {
+                foreach (var w in scouters) w.Wake(); // 잠든 창에서는 스크립트가 돌지 않는다
                 // 곧 다시 읽을 창(착용 창 포함)은 먼저 멈춘다: 화면에 남은 옛 목록이 새 목록을 덮어쓰면
                 // 이전 착용 아이템이 되살아나 '꼈다 → 벗었다 → 다시 낌'이 된다
                 var reload = scouters.Where(w => w != target && UsesList(w)).ToList();
@@ -1258,6 +1285,7 @@ public partial class WebWindow : Form
         if (wearWin && !open.Any(w => w.wearWin && !w.IsDisposed))
         {
             var others = open.Where(w => !w.IsDisposed && w.web.CoreWebView2 != null && w.web.Source != null && IsSite(w.web.Source.ToString())).ToList();
+            foreach (var w in others) w.Wake();
             if (others.Count > 0)
                 _ = AddThenReload(others[0], Nexon.ClearWearScript,
                     others.Where(w => w.web.Source!.AbsolutePath.TrimEnd('/') is SiteMenu.BossCutPath or "/ko/item").ToList());

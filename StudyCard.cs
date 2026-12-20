@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
@@ -13,10 +13,11 @@ namespace MapleBar;
 /// 게임 포커스는 뺏지 않는다.</summary>
 sealed class StudyCard : Form
 {
-    static readonly Color Deep = Color.FromArgb(200, 95, 0);
+    // 다크 모드는 갈색·어두운 주황 대신 회색 바탕에 호박색 글자를 쓴다
+    static Color Deep => UI.Dark ? UI.AccentText : Color.FromArgb(200, 95, 0);
     static Color Gray => UI.T(Color.FromArgb(130, 130, 136));
     static Color RowGray => UI.T(Color.FromArgb(120, 120, 126));
-    static Color Soft => UI.T(Color.FromArgb(255, 245, 232));
+    static Color Soft => UI.SoftAccent;
     const double AnimSec = 0.6;
     const int Keep = 200;        // 뒤로 가기용으로 기억하는 카드 수
 
@@ -25,8 +26,8 @@ sealed class StudyCard : Form
     readonly Action off;
     readonly System.Windows.Forms.Timer tick = new() { Interval = 15 };
     readonly Stopwatch clock = Stopwatch.StartNew();
-    readonly float sc;
-    readonly Font fHead, fBig, fMid, fSmall, fRow, fStar, fNote;
+    float sc, zoom = 1;           // zoom: 설정의 카드 크기 (1 = 100%)
+    Font fHead = null!, fBig = null!, fMid = null!, fSmall = null!, fRow = null!, fStar = null!, fNote = null!;
     readonly Bitmap measureBmp;
     readonly Graphics measure;
 
@@ -50,9 +51,7 @@ sealed class StudyCard : Form
     public StudyCard(Settings st, Func<(StudyDeck deck, string[] item)?> pick, Action off)
     {
         this.st = st; this.pick = pick; this.off = off;
-        sc = DeviceDpi / 96f * UI.Z;
-        fHead = F(8.5f, FontStyle.Bold); fBig = F(14, FontStyle.Bold); fMid = F(10.5f); fSmall = F(9);
-        fRow = F(9.5f); fStar = F(11); fNote = F(8, FontStyle.Bold);
+        SetZoom();
         measureBmp = new Bitmap(1, 1);
         measureBmp.SetResolution(DeviceDpi, DeviceDpi);
         measure = Graphics.FromImage(measureBmp);
@@ -80,7 +79,35 @@ sealed class StudyCard : Form
     }
 
     int S(float v) => UI.Scale(v, sc);
-    static Font F(float size, FontStyle style = FontStyle.Regular) => new("맑은 고딕", size * UI.Z, style);
+    Font F(float size, FontStyle style = FontStyle.Regular) => new("맑은 고딕", size * UI.Z * zoom, style);
+
+    /// <summary>설정의 카드 크기로 배율과 글꼴을 정한다</summary>
+    void SetZoom()
+    {
+        zoom = Math.Clamp(st.StudySize, StudyMinSize, StudyMaxSize) / 100f;
+        sc = DeviceDpi / 96f * UI.Z * zoom;
+        fHead = F(8.5f, FontStyle.Bold); fBig = F(14, FontStyle.Bold); fMid = F(10.5f); fSmall = F(9);
+        fRow = F(9.5f); fStar = F(11); fNote = F(8, FontStyle.Bold);
+    }
+
+    public const int StudyMinSize = 80, StudyMaxSize = 200;
+
+    /// <summary>카드 크기 설정이 바뀌면 떠 있는 카드를 그 크기로 다시 그린다 (지금 카드는 그대로)</summary>
+    public void Rescale()
+    {
+        if (IsDisposed || Math.Abs(Math.Clamp(st.StudySize, StudyMinSize, StudyMaxSize) / 100f - zoom) < 0.001f) return;
+        foreach (var f in new[] { fHead, fBig, fMid, fSmall, fRow, fStar, fNote }) f.Dispose();
+        foreach (var a in art.Values) { a.row.Dispose(); a.full.Dispose(); }
+        art.Clear();
+        int right = Right;
+        SetZoom();
+        if (Empty) return;
+        Fit();
+        // 오른쪽 끝을 기준으로 늘고 줄게 하고, 화면 밖으로 나가지 않게 한다
+        var a2 = Area();
+        Location = new Point(Math.Clamp(right - Width, a2.Left, Math.Max(a2.Left, a2.Right - Width)), Math.Clamp(Top, a2.Top, Math.Max(a2.Top, a2.Bottom - Height)));
+        Invalidate();
+    }
 
     int W => S(360);
     int HeadH => S(34);
@@ -304,12 +331,13 @@ sealed class StudyCard : Form
             }
             if (open > 0.01)
             {
-                // 펼친 칸: 연한 주황 바탕과 왼쪽 주황 줄이 같이 짙어진다
+                // 펼친 칸: 옅은 바탕(다크 모드는 회색)과 왼쪽 둥근 줄이 같이 짙어진다
                 using var path = UI.RoundRect(bg, S(10));
                 using var sb = new SolidBrush(Color.FromArgb((int)(255 * open * alpha), Soft));
                 g.FillPath(sb, path);
                 using var ab = new SolidBrush(Color.FromArgb((int)(255 * open * alpha), UI.Accent));
-                g.FillRectangle(ab, BoxX, box.Y + S(12), S(3), Math.Max(0, box.Height - S(24)));
+                var bar = new RectangleF(BoxX + S(6), box.Y + S(12), S(3), Math.Max(0, box.Height - S(24)));
+                if (bar.Height > S(3)) { using var bp = UI.RoundRect(bar, S(3) / 2f); g.FillPath(ab, bp); }
                 Blend(g, full, box.Y, (float)(open * alpha));
             }
             if (open < 0.99) Blend(g, row, box.Y, (float)((1 - open) * alpha));
@@ -335,7 +363,7 @@ sealed class StudyCard : Form
     {
         var r = PauseRect;
         using (var path = UI.RoundRect(r, S(6)))
-        using (var bg = new SolidBrush(paused ? UI.Accent : hover == 5 ? UI.T(Color.FromArgb(255, 226, 190)) : UI.SoftAccent))
+        using (var bg = new SolidBrush(paused ? UI.Accent : hover == 5 ? (UI.Dark ? UI.Line : Color.FromArgb(255, 226, 190)) : UI.SoftAccent))
             g.FillPath(bg, path);
         float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, h = S(10);
         using var fg = new SolidBrush(paused ? Color.White : Deep);

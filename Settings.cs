@@ -148,6 +148,8 @@ public class Settings
     public bool StudyStarOnly { get; set; }
     public int StudyMin { get; set; } = 10;
     public int StudySec { get; set; } = 12;
+    /// <summary>자기계발 카드 크기 (%, 80~200)</summary>
+    public int StudySize { get; set; } = 100;
     // 설정 창들의 마지막 자리 (창 이름 → [x, y])
     public Dictionary<string, int[]> WinPos { get; set; } = new();
     public double? StudyFX { get; set; }

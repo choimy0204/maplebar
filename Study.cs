@@ -217,6 +217,9 @@ sealed class StudyRun : IDisposable
         return true;
     }
 
+    /// <summary>카드 크기 설정을 떠 있는 카드에 바로 반영한다</summary>
+    public void Rescale() { if (Open) card!.Rescale(); }
+
     void TurnOff()
     {
         st.StudyOn = false; st.Save();

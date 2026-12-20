@@ -345,6 +345,7 @@ return JSON.stringify({name:a.alt||'', avatar:a.currentSrc||a.src, world:(w.inne
             var cw = ctl.CoreWebView2;
             cw.IsMuted = true;    // 소리는 내지 않는다
             cw.NewWindowRequested += (_, e) => e.Handled = true;
+            WebWindow.Lighten(cw, env, noImages: false); // 코디 그림은 받아야 한다
             cw.Navigate("https://maple.gg/u/" + Uri.EscapeDataString(nick));
 
             string? json = null;

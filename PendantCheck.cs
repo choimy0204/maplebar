@@ -1,4 +1,4 @@
-using Microsoft.Web.WebView2.Core;
+﻿using Microsoft.Web.WebView2.Core;
 
 namespace MapleBar;
 
@@ -128,7 +128,11 @@ sealed class PendantCheck : IDisposable
             Status = "maple.gg를 못 읽었어요";
             nextCheck = DateTime.Now + CheckGap;
         }
-        finally { busy = false; }
+        finally
+        {
+            Release(); // 다음 확인 때 어차피 새로 열므로, 쉬는 동안은 닫아 메모리를 돌려준다
+            busy = false;
+        }
     }
 
     // 장비 목록에서 정령의 펜던트를 찾는다. 목록이 아직 안 그려졌으면 wait
@@ -240,6 +244,7 @@ return (!b||b.disabled||(b.innerText||'').trim()!=='정보 갱신')?'busy':'idle
         var cw = c.CoreWebView2;
         cw.IsMuted = true;  // 소리는 절대 내지 않는다
         cw.NewWindowRequested += (_, e) => e.Handled = true; // 새 창은 열지 않는다
+        WebWindow.Lighten(cw, env, noImages: true); // 글(그림 설명)만 읽으니 그림도 받지 않는다
         ctl = c;
         return cw;
     }
@@ -267,7 +272,7 @@ return (!b||b.disabled||(b.innerText||'').trim()!=='정보 갱신')?'busy':'idle
         ask = null;
     }
 
-    /// <summary>웹 화면을 닫아 메모리를 돌려준다 (버프가 끝났을 때)</summary>
+    /// <summary>웹 화면을 닫아 메모리를 돌려준다 (확인이 끝날 때마다, 버프가 끝났을 때)</summary>
     void Release()
     {
         ctl?.Close(); ctl = null;

@@ -84,6 +84,7 @@ sealed class StudyForm : Form
         y += rh + S(6);
 
         NumRow("카드 넘기는 시간", "초마다", st.StudySec, 3, 600, v => st.StudySec = v);
+        NumRow("카드 크기", "%", st.StudySize, StudyCard.StudyMinSize, StudyCard.StudyMaxSize, v => { st.StudySize = v; StudyRun.Current?.Rescale(); });
         void NumRow(string label, string unit, int value, int min, int max, Action<int> set)
         {
             var nb = new NumBox { Minimum = min, Maximum = max, Value = value, Size = new Size(S(70), S(30)), Radius = S(8), Font = F(10) };
